@@ -4,6 +4,7 @@
     "pages/CheckIn",
     "pages/History",
     "pages/Profile",
-    "pages/Friends"
+    "pages/Friends",
+    "pages/Bond"
   ]
 }

@@ -1,5 +1,6 @@
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
+import { AudioBus } from '../common/AudioBus';
 
 const PREF_NAME: string = 'heartbox_store';
 const KEY_RECORDS: string = 'mood_records';
@@ -36,6 +37,8 @@ const MOODS: MoodItem[] = [
 struct CheckIn {
   @State theme: number = 0;
   @State selected: number = -1;
+  @State showSuccess: boolean = false;
+  @State successScale: number = 0.7;
 
   toast(message: string): void {
     try {
@@ -80,8 +83,18 @@ struct CheckIn {
       list.push(record);
       store.putSync(KEY_RECORDS, JSON.stringify(list));
       store.flush();
-      this.toast(`已记录「${m.name}」${m.score} 分`);
-      this.getUIContext().getRouter().back();
+      try {
+        AudioBus.playSfx(this.getUIContext().getHostContext() as common.UIAbilityContext, 'tap');
+      } catch (err) {
+        console.error(`[HeartBox] sfx failed: ${JSON.stringify(err)}`);
+      }
+      this.showSuccess = true;
+      this.getUIContext().animateTo({ duration: 420, curve: Curve.EaseOut }, () => {
+        this.successScale = 1;
+      });
+      setTimeout(() => {
+        this.getUIContext().getRouter().back();
+      }, 1300);
     } catch (err) {
       console.error(`[HeartBox] saveMood failed: ${JSON.stringify(err)}`);
       this.toast('保存失败，请稍后重试');
@@ -148,8 +161,44 @@ struct CheckIn {
     })
   }
 
+  @Builder
+  SuccessLayer() {
+    if (this.showSuccess) {
+      Column() {
+        Column() {
+          // 素材预留：圆形插画就位后替换为 Image($r('app.media.checkin_success')).objectFit(ImageFit.Contain)
+          Text('🌸')
+            .fontSize(44)
+          Text('记下啦')
+            .fontSize(17)
+            .fontWeight(FontWeight.Bold)
+            .fontColor('#FFFFFF')
+            .margin({ top: 10 })
+          Text('今天的心情，我收好了')
+            .fontSize(12)
+            .fontColor('#B3FFFFFF')
+            .margin({ top: 6 })
+        }
+        .padding({ left: 34, right: 34, top: 26, bottom: 26 })
+        .borderRadius(26)
+        .backgroundColor('#CC1A1B41')
+        .backdropBlur(20)
+        .border({ width: 1, color: '#33FFFFFF' })
+        .scale({ x: this.successScale, y: this.successScale })
+        .opacity(this.successScale)
+        .shadow({ radius: 30, color: '#66000000', offsetX: 0, offsetY: 12 })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor('#59000000')
+      .hitTestBehavior(HitTestMode.Block)
+    }
+  }
+
   build() {
-    Column() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column() {
       Row() {
         Button('‹')
           .width(38)
@@ -223,5 +272,10 @@ struct CheckIn {
       colors: [[0xFF1A1B41, 0.0], [0xFF4A3B52, 0.55], [0xFF2D1E3E, 1.0]]
     })
     .alignItems(HorizontalAlign.Center)
+
+      this.SuccessLayer()
+    }
+    .width('100%')
+    .height('100%')
   }
 }

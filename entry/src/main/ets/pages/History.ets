@@ -18,7 +18,7 @@ struct MbtiReportDialog {
 
   build() {
     Column() {
-      Text('🧠 AI 人格分析')
+      Text('🧠 你的性格小档案')
         .fontSize(18)
         .fontWeight(FontWeight.Bold)
         .fontColor('#2B2140')
@@ -345,7 +345,7 @@ struct History {
             .alignItems(HorizontalAlign.Center)
           }
 
-          Button('AI 分析我的 MBTI 变化')
+          Button('看看最近的我')
             .width('100%')
             .height(48)
             .fontSize(15)

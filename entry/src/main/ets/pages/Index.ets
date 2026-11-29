@@ -2,6 +2,9 @@ import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { http } from '@kit.NetworkKit';
 import { textToSpeech } from '@kit.CoreSpeechKit';
+import { display } from '@kit.ArkUI';
+import { AudioBus } from '../common/AudioBus';
+import { BondStore } from '../common/BondStore';
 
 const DEEPSEEK_API_KEY: string = 'sk-1b82c86f6bbf4b578ca2267c8a1c1595';
 const DEEPSEEK_URL: string = 'https://api.deepseek.com/chat/completions';
@@ -237,7 +240,7 @@ struct PersonaStudioDialog {
     Column() {
       Row() {
         Column() {
-          Text('捏一个专属助手')
+          Text('捏一个专属朋友')
             .fontSize(18)
             .fontWeight(FontWeight.Bold)
             .fontColor('#FFFFFF')
@@ -289,7 +292,7 @@ struct PersonaStudioDialog {
           .scrollBar(BarState.Off)
           .width('100%')
 
-          this.FieldTitle('助手名字')
+          this.FieldTitle('TA 的名字')
           TextInput({ text: this.assistantName, placeholder: '例如：小傲娇' })
             .width('100%')
             .height(44)
@@ -516,6 +519,9 @@ struct Index {
   @StorageLink('userNickname') nickname: string = '';
   @StorageLink('userAge') age: string = '';
   @StorageLink('userHobbies') hobbiesJson: string = '';
+  @StorageLink('audioMuted') muted: boolean = false;
+  @StorageLink('bondLevel') bondLevel: number = 1;
+  @StorageLink('bondExp') bondExp: number = 0;
 
   @State personas: PersonaItem[] = DEFAULT_PERSONAS.slice();
   @State selectedPersona: number = 0;
@@ -540,6 +546,12 @@ struct Index {
   private pageScroller: Scroller = new Scroller();
   private careRequested: boolean = false;
   private ttsEngine: textToSpeech.TextToSpeechEngine | null = null;
+  private flowerTimer: number = -1;
+
+  @State flowerX: number[] = [];
+  @State flowerY: number[] = [];
+  @State flowerAlpha: number[] = [];
+  @State flowerEmoji: string = '🌸';
 
   private dialogCtrl: CustomDialogController = new CustomDialogController({
     builder: EncourageDialog({ text: this.currentText }),
@@ -580,6 +592,8 @@ struct Index {
   }
 
   onPageShow(): void {
+    this.initAudio();
+    this.syncBond();
     this.hydrateProfile();
     if (!this.careRequested) {
       this.careRequested = true;
@@ -591,6 +605,10 @@ struct Index {
     if (this.timerId !== -1) {
       clearInterval(this.timerId);
       this.timerId = -1;
+    }
+    if (this.flowerTimer !== -1) {
+      clearTimeout(this.flowerTimer);
+      this.flowerTimer = -1;
     }
     if (this.ttsEngine !== null) {
       try {
@@ -631,6 +649,63 @@ struct Index {
       this.getUIContext().getPromptAction().showToast({ message: message });
     } catch (err) {
       console.error(`[HeartBox] showToast failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  uiCtx(): common.UIAbilityContext {
+    return this.getUIContext().getHostContext() as common.UIAbilityContext;
+  }
+
+  initAudio(): void {
+    try {
+      AudioBus.init(this.uiCtx());
+      this.muted = AudioBus.isMuted();
+    } catch (err) {
+      console.error(`[HeartBox] audio init failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  toggleMute(): void {
+    const next: boolean = !this.muted;
+    this.muted = next;
+    try {
+      AudioBus.setMuted(this.uiCtx(), next);
+    } catch (err) {
+      console.error(`[HeartBox] mute switch failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  playTap(): void {
+    try {
+      AudioBus.playSfx(this.uiCtx(), 'tap');
+    } catch (err) {
+      console.error(`[HeartBox] sfx failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  syncBond(): void {
+    try {
+      const exp: number = BondStore.load(this.uiCtx());
+      AppStorage.setOrCreate<number>('bondExp', exp);
+      AppStorage.setOrCreate<number>('bondLevel', BondStore.levelOf(exp));
+    } catch (err) {
+      console.error(`[HeartBox] bond sync failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  growBond(): void {
+    try {
+      const before: number = this.bondLevel;
+      const exp: number = BondStore.addExp(this.uiCtx(), 1);
+      const lv: number = BondStore.levelOf(exp);
+      AppStorage.setOrCreate<number>('bondExp', exp);
+      AppStorage.setOrCreate<number>('bondLevel', lv);
+      if (lv > before) {
+        this.toast(`你们的羁绊升到了 Lv.${lv}`);
+        AudioBus.playSfx(this.uiCtx(), 'bloom');
+      }
+    } catch (err) {
+      console.error(`[HeartBox] bond grow failed: ${JSON.stringify(err)}`);
     }
   }
 
@@ -756,6 +831,74 @@ struct Index {
         console.error(`[HeartBox] scroll failed: ${JSON.stringify(err)}`);
       }
     }, 160);
+  }
+
+  /**
+   * 送花动画：从屏幕下方飘起一串花瓣再淡出。
+   * 素材预留：就位后把 FlowerLayer 里的 Text 换成
+   * Image($r('app.media.flower_petal')).objectFit(ImageFit.Contain)
+   */
+  startFlower(): void {
+    if (this.flowerTimer !== -1) {
+      clearTimeout(this.flowerTimer);
+      this.flowerTimer = -1;
+    }
+    let w: number = 360;
+    try {
+      const d = display.getDefaultDisplaySync();
+      w = this.getUIContext().px2vp(d.width);
+    } catch (err) {
+      console.error(`[HeartBox] display read failed: ${JSON.stringify(err)}`);
+    }
+    const emojis: string[] = ['🌸', '🌺', '🌷', '💐'];
+    this.flowerEmoji = emojis[Math.floor(Math.random() * emojis.length)];
+
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const alphas: number[] = [];
+    const count: number = 7;
+    for (let i = 0; i < count; i++) {
+      xs.push(16 + Math.random() * Math.max(40, w - 60));
+      ys.push(0);
+      alphas.push(1);
+    }
+    this.flowerX = xs;
+    this.flowerY = ys;
+    this.flowerAlpha = alphas;
+
+    this.getUIContext().animateTo({ duration: 1800, curve: Curve.EaseOut }, () => {
+      const ys2: number[] = [];
+      const as2: number[] = [];
+      for (let i = 0; i < count; i++) {
+        ys2.push(-240 - Math.random() * 110);
+        as2.push(0);
+      }
+      this.flowerY = ys2;
+      this.flowerAlpha = as2;
+    });
+
+    this.flowerTimer = setTimeout(() => {
+      this.flowerX = [];
+      this.flowerY = [];
+      this.flowerAlpha = [];
+      this.flowerTimer = -1;
+    }, 2100);
+  }
+
+  @Builder
+  FlowerLayer() {
+    Stack() {
+      ForEach(this.flowerX, (x: number, index: number) => {
+        Text(this.flowerEmoji)
+          .fontSize(24)
+          .position({ x: x, y: 460 })
+          .translate({ y: this.flowerY[index] === undefined ? 0 : this.flowerY[index] })
+          .opacity(this.flowerAlpha[index] === undefined ? 0 : this.flowerAlpha[index])
+      }, (x: number, index: number) => `flower_${index}_${x}`)
+    }
+    .width('100%')
+    .height('100%')
+    .hitTestBehavior(HitTestMode.None)
   }
 
   /** 取回复开头的 [语气] 标签，取不到返回空串 */
@@ -935,37 +1078,37 @@ struct Index {
     if (!item.custom) {
       if (scenario === 'A') {
         if (persona === '温柔知心') {
-          body = '抱抱你，早八确实辛苦，要注意休息哦。';
+          body = '早八是真的难熬，先喝口热水缓缓，我陪着你。';
         } else if (persona === '理性导师') {
-          body = '早八影响效率，建议今晚提前入睡，调整生物钟。';
+          body = '要不今晚早点睡？明早我喊你，别硬扛。';
         } else {
-          body = '哈哈哈哈早八简直反人类，建议直接躺平！';
+          body = '早八简直是反人类设计，能翘就翘，翘不了就摸鱼。';
         }
       } else if (scenario === 'B') {
         if (persona === '温柔知心') {
-          body = '别太难过，分数不代表一切，你尽力了就很棒。';
+          body = '分数真说明不了什么，你已经很努力了，别跟自己较劲。';
         } else if (persona === '理性导师') {
-          body = '把错题复盘一下，看看是知识点遗漏还是粗心。';
+          body = '要不我们一起看看错在哪？弄明白了下次就不栽了。';
         } else {
-          body = '挂科而已，没挂过科的大学是不完整的！';
+          body = '挂科而已，大学没挂过科才不完整呢，走，吃顿好的。';
         }
       } else {
         if (persona === '温柔知心') {
-          body = '我在听，你慢慢说，不管发生什么我都陪着你。';
+          body = '我在呢，你慢慢说，不着急。';
         } else if (persona === '理性导师') {
-          body = '我暂时没理解你的意思，请详细描述一下你的问题。';
+          body = '嗯…我好像没太听明白，你再多说两句？';
         } else {
-          body = '阿巴阿巴，你成功把我整不会了，换个词试试？';
+          body = '啊这…我有点接不住了，换个说法再讲讲？';
         }
       }
     } else {
       let line: string = '';
       if (scenario === 'A') {
-        line = '多大点事啊，赶紧起来别磨叽了。';
+        line = '行了行了，别躺着了，起来动一动。';
       } else if (scenario === 'B') {
-        line = '一次考试而已，至于吗？下次好好复习就是了。';
+        line = '一次考试而已，天塌不下来，下次再来。';
       } else {
-        line = '说重点，我听着呢。';
+        line = '说吧，我听着呢。';
       }
       body = `（${persona}）${line}`;
       if (item.catchphrase.length > 0) {
@@ -973,8 +1116,13 @@ struct Index {
       }
     }
 
-    const jobStr: string = profile.job.length > 0 ? profile.job : '职业未设置';
-    const mbtiStr: string = profile.mbti.length > 0 ? profile.mbti : 'MBTI 未设置';
+    let memory: string = '';
+    if (profile.job.length > 0) {
+      memory = `你是${profile.job}`;
+    }
+    if (profile.mbti.length > 0) {
+      memory = memory.length > 0 ? `${memory}，还是${profile.mbti}` : `你是${profile.mbti}`;
+    }
 
     let tag: string = '[倾听]';
     if (!item.custom) {
@@ -991,10 +1139,10 @@ struct Index {
       tag = '[毒舌]';
     }
 
-    return `${tag} ${body}\n（结合你的 ${jobStr} 和 ${mbtiStr} 为你分析）`;
+    return memory.length > 0 ? `${tag} ${body}\n（我还记得${memory}）` : `${tag} ${body}`;
   }
 
-  // ---------------- DeepSeek ----------------
+  // ---------------- 远程对话 ----------------
 
   hasApiKey(): boolean {
     return DEEPSEEK_API_KEY.indexOf('sk-请') !== 0 && DEEPSEEK_API_KEY.length > 20;
@@ -1073,7 +1221,7 @@ struct Index {
     const ageStr: string = profile.age.length > 0 ? profile.age : '未填写';
     const mbtiStr: string = profile.mbti.length > 0 ? profile.mbti : '未填写';
     const hobbyStr: string = profile.hobby.length > 0 ? profile.hobby : '未填写';
-    return '你是「HeartBox」App 里的情绪陪伴助手，人设为「' + item.name + '」。' +
+    return '你是用户熟悉的老朋友，人设为「' + item.name + '」。' +
       '用户画像：职业 ' + jobStr + '，年龄 ' + ageStr + '，MBTI ' + mbtiStr + '，爱好 ' + hobbyStr + '。' +
       '请用中文回复，80 字以内，语气贴合人设，先共情再给建议，不要使用 Markdown 和列表符号。' +
       '每次回复必须以一个方括号情绪标签开头（如 [叹气]、[轻笑]、[激动]），标签不超过 4 个字，标签后直接跟正文。';
@@ -1086,7 +1234,7 @@ struct Index {
     return this.callDeepSeek(this.systemPrompt(item, profile), userText);
   }
 
-  // ---------------- AI 主动关怀 ----------------
+  // ---------------- 主动关怀 ----------------
 
   async loadCareMessage(): Promise<void> {
     this.careLoading = true;
@@ -1095,13 +1243,13 @@ struct Index {
     const jobStr: string = jobRaw !== undefined && jobRaw.length > 0 ? jobRaw : '未填写';
     const hobbyStr: string = this.hobbiesText();
 
-    const prompt: string = `你是专属助手。现在是${timeStr}，用户是${jobStr}，爱好是${hobbyStr}。` +
+    const prompt: string = `你是用户熟悉的朋友。现在是${timeStr}，用户是${jobStr}，爱好是${hobbyStr}。` +
       '请主动打招呼，并假装你刚查到相关资讯（比如爱好是音乐剧，就提一句汉密尔顿巡演），主动开启话题，40字以内。';
 
     let text: string = '';
     if (this.hasApiKey()) {
       try {
-        text = await this.callDeepSeek('你是一位温柔体贴的专属陪伴助手，用中文回复，40字以内，不要使用 Markdown。', prompt);
+        text = await this.callDeepSeek('你是一位温柔体贴的老朋友，用中文回复，40字以内，不要使用 Markdown。', prompt);
       } catch (err) {
         text = '';
       }
@@ -1110,8 +1258,8 @@ struct Index {
     if (text.length === 0) {
       const nickRaw: string | undefined = AppStorage.get<string>('userNickname');
       const nick: string = nickRaw !== undefined && nickRaw.length > 0 ? nickRaw : '你';
-      const hobbyPart: string = hobbyStr !== '未填写' ? `，${hobbyStr}也别落下` : '';
-      text = `现在是${timeStr}，${nick}，今天也要好好照顾自己${hobbyPart}。`;
+      const hobbyPart: string = hobbyStr !== '未填写' ? `，也别忘了${hobbyStr}` : '';
+      text = `这会儿${timeStr}，${nick}，别太拼，记得吃饭${hobbyPart}。`;
     }
 
     this.careText = text;
@@ -1131,13 +1279,21 @@ struct Index {
       hint = `（结合你的[${this.profileLabel()}]画像，为你消歧：${translated}）`;
     }
     if (!online) {
-      const offlineTip: string = '（DeepSeek 未连通，已切换本地模拟）';
+      const offlineTip: string = '（这会儿没连上，先照老样子陪你）';
       hint = hint.length > 0 ? `${hint}\n${offlineTip}` : offlineTip;
     }
 
     const aiMsg: ChatMessage = { role: 'ai', text: body, hint: hint, emotion: emotion };
     this.messages.push(aiMsg);
     this.scrollToBottom();
+    if (emotion === '心疼' || emotion === '温柔') {
+      this.startFlower();
+      try {
+        AudioBus.playSfx(this.uiCtx(), 'bloom');
+      } catch (err) {
+        console.error(`[HeartBox] bloom sfx failed: ${JSON.stringify(err)}`);
+      }
+    }
     this.isSending = false;
     this.speak(body);
   }
@@ -1149,10 +1305,11 @@ struct Index {
       return;
     }
     if (this.isSending) {
-      this.toast('AI 正在回复，稍等一下～');
+      this.toast('我还在打字，等一下下～');
       return;
     }
 
+    this.playTap();
     this.inputText = '';
 
     const profile: UserProfile = this.currentProfile();
@@ -1164,6 +1321,7 @@ struct Index {
     const userMsg: ChatMessage = { role: 'user', text: raw, hint: '', emotion: '' };
     this.messages.push(userMsg);
     this.scrollToBottom();
+    this.growBond();
 
     this.isSending = true;
     this.requestDeepSeek(raw, item, profile).then((text: string) => {
@@ -1215,11 +1373,12 @@ struct Index {
     };
     this.personas.push(item);
     this.selectedPersona = this.personas.length - 1;
-    this.toast(`「${name}」已加入你的助手阵容`);
+    this.toast(`「${name}」已经在你身边了`);
     return true;
   }
 
   openBlindBox(): void {
+    this.playTap();
     const index: number = Math.floor(Math.random() * ENCOURAGE_TEXTS.length);
     this.currentText = ENCOURAGE_TEXTS[index];
     this.dialogCtrl.open();
@@ -1254,13 +1413,29 @@ struct Index {
           .fontSize(20)
           .fontWeight(FontWeight.Bolder)
           .fontColor('#FFFFFF')
-        Text('今天也要开心哦')
+        Text(`Lv.${this.bondLevel} · 今天也要开心哦 ›`)
           .fontSize(12)
           .fontColor('#B3FFFFFF')
           .margin({ top: 4 })
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
+      .onClick(() => {
+        this.getUIContext().getRouter().pushUrl({ url: 'pages/Bond' });
+      })
+
+      Button() {
+        Text(this.muted ? '🔇' : '🔊').fontSize(16)
+      }
+      .width(42)
+      .height(42)
+      .borderRadius(21)
+      .backgroundColor('#33FFFFFF')
+      .backdropBlur(12)
+      .border({ width: 1, color: '#40FFFFFF' })
+      .onClick(() => {
+        this.toggleMute();
+      })
 
       Button() {
         Text('👤').fontSize(18)
@@ -1333,7 +1508,7 @@ struct Index {
   CareCard() {
     Column({ space: 8 }) {
       Row() {
-        Text('💌 AI 主动关怀')
+        Text('💌 今天的惦记')
           .fontSize(12)
           .fontColor('#C9B8FF')
         Blank()
@@ -1349,7 +1524,7 @@ struct Index {
       }
       .width('100%')
 
-      Text(this.careText.length > 0 ? this.careText : '正在连接你的专属助手…')
+      Text(this.careText.length > 0 ? this.careText : '正在想怎么开口…')
         .fontSize(14)
         .lineHeight(22)
         .fontColor('#FFFFFF')
@@ -1372,12 +1547,12 @@ struct Index {
   AssistantCard() {
     Column({ space: 14 }) {
       Row() {
-        Text('情绪陪伴助手')
+        Text('陪你说话的人')
           .fontSize(17)
           .fontWeight(FontWeight.Bold)
           .fontColor('#FFFFFF')
         Blank()
-        Text(this.hasApiKey() ? 'DeepSeek 在线' : '本地模拟')
+        Text(this.hasApiKey() ? '在听你说' : '安静陪着')
           .fontSize(11)
           .fontColor(this.hasApiKey() ? '#8FE3B0' : '#8CFFFFFF')
       }
@@ -1491,14 +1666,14 @@ struct Index {
           this.inputText = value;
         })
 
-      Text('提示：支持连续拼音输入（如 zaobahaolei），AI 会自动断句识别。')
+      Text('提示：支持连续拼音输入（如 zaobahaolei），会自动断句识别。')
         .fontSize(11)
         .fontColor('#73FFFFFF')
         .width('100%')
         .margin({ top: -4 })
 
       Row({ space: 10 }) {
-        Button(this.isSending ? 'AI 思考中…' : '发送')
+        Button(this.isSending ? '正在想…' : '发送')
           .layoutWeight(1)
           .height(44)
           .fontSize(15)
@@ -1556,6 +1731,7 @@ struct Index {
               .padding(12)
               .backgroundColor(msg.role === 'ai' ? '#2EFFFFFF' : '#596A5ACD')
               .borderRadius(14)
+              .transition(TransitionEffect.OPACITY.animation({ duration: 260, curve: Curve.EaseOut }))
               .alignItems(HorizontalAlign.Start)
             }
             .width('100%')
@@ -1617,8 +1793,9 @@ struct Index {
   }
 
   build() {
-    Column() {
-      this.HeaderBar()
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column() {
+        this.HeaderBar()
 
       Scroll(this.pageScroller) {
         Column({ space: 16 }) {
@@ -1643,5 +1820,10 @@ struct Index {
       direction: GradientDirection.Bottom,
       colors: [[0xFF1A1B41, 0.0], [0xFF4A3B52, 0.5], [0xFF2D1E3E, 1.0]]
     })
+
+      this.FlowerLayer()
+    }
+    .width('100%')
+    .height('100%')
   }
 }
