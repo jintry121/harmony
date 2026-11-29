@@ -1,0 +1,25 @@
+{
+  "forms": [
+    {
+      "name": "PetCard",
+      "displayName": "$string:pet_card_name",
+      "description": "$string:pet_card_desc",
+      "src": "./ets/form/petcard/PetCard.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 720,
+        "autoDesignWidth": true
+      },
+      "colorMode": "auto",
+      "isDynamic": true,
+      "isDefault": true,
+      "updateEnabled": true,
+      "scheduledUpdateTime": "08:00",
+      "updateDuration": 2,
+      "defaultDimension": "2*2",
+      "supportDimensions": [
+        "2*2"
+      ]
+    }
+  ]
+}

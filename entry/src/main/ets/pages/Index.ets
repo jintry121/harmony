@@ -1897,6 +1897,41 @@ struct Index {
   }
 
   @Builder
+  PetCard() {
+    Row() {
+      Text('🐾')
+        .fontSize(26)
+
+      Column({ space: 3 }) {
+        Text('我的宠物')
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#FFFFFF')
+        Text('会爬会表情的小家伙，等你来养')
+          .fontSize(11)
+          .fontColor('#99FFFFFF')
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      .margin({ left: 12 })
+
+      Text('›')
+        .fontSize(22)
+        .fontColor('#99FFFFFF')
+    }
+    .width('100%')
+    .padding(16)
+    .borderRadius(20)
+    .backgroundColor('#26FFFFFF')
+    .backdropBlur(14)
+    .border({ width: 1, color: '#33FFFFFF' })
+    .alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      this.getUIContext().getRouter().pushUrl({ url: 'pages/Pet' });
+    })
+  }
+
+  @Builder
   AssistantCard() {
     Column({ space: 14 }) {
       Row() {
@@ -2161,6 +2196,7 @@ struct Index {
         Column({ space: 16 }) {
           this.MbtiCard()
           this.CareCard()
+          this.PetCard()
           this.AssistantCard()
         }
         .width('100%')

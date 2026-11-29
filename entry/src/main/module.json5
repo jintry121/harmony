@@ -49,6 +49,20 @@
             "resource": "$profile:backup_config"
           }
         ],
+      },
+      {
+        "name": "PetCardAbility",
+        "srcEntry": "./ets/form/PetCardAbility.ets",
+        "label": "$string:pet_card_name",
+        "description": "$string:pet_card_desc",
+        "type": "form",
+        "exported": true,
+        "metadata": [
+          {
+            "name": "ohos.extension.form",
+            "resource": "$profile:pet_card"
+          }
+        ]
       }
     ]
   }

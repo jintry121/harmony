@@ -11,6 +11,14 @@
     {
       "name": "EntryAbility_label",
       "value": "HeartBox"
+    },
+    {
+      "name": "pet_card_name",
+      "value": "桌宠卡片"
+    },
+    {
+      "name": "pet_card_desc",
+      "value": "在桌面显示 HeartBox 桌宠"
     }
   ]
 }

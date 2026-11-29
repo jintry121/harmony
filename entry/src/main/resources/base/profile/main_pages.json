@@ -7,6 +7,8 @@
     "pages/Friends",
     "pages/Bond",
     "pages/DrawingBoard",
-    "pages/ApiSettings"
+    "pages/ApiSettings",
+    "pages/Pet",
+    "pages/PetShop"
   ]
 }

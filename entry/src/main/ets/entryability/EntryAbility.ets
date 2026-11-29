@@ -5,8 +5,34 @@ import { window } from '@kit.ArkUI';
 const DOMAIN = 0x0000;
 
 export default class EntryAbility extends UIAbility {
+  private targetPage: string = '';
+  private windowStage: window.WindowStage | null = null;
+
+  private readWant(want: Want): void {
+    const params: Record<string, Object> | undefined = want.parameters;
+    if (params !== undefined) {
+      const target: Object | undefined = params['targetPage'];
+      if (typeof target === 'string') {
+        this.targetPage = target;
+      }
+    }
+  }
+
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    this.readWant(want);
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onCreate');
+  }
+
+  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    this.readWant(want);
+    if (this.windowStage !== null && this.targetPage === 'pet') {
+      this.windowStage.loadContent('pages/Pet', (err) => {
+        if (err.code) {
+          hilog.error(DOMAIN, 'testTag', 'Failed to load Pet. Cause: %{public}s', JSON.stringify(err));
+        }
+      });
+      this.targetPage = '';
+    }
   }
 
   onDestroy(): void {
@@ -14,10 +40,10 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
-    // Main window is created, set main page for this ability
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onWindowStageCreate');
-
-    windowStage.loadContent('pages/Index', (err) => {
+    this.windowStage = windowStage;
+    const page: string = this.targetPage === 'pet' ? 'pages/Pet' : 'pages/Index';
+    windowStage.loadContent(page, (err) => {
       if (err.code) {
         hilog.error(DOMAIN, 'testTag', 'Failed to load the content. Cause: %{public}s', JSON.stringify(err));
         return;
@@ -33,17 +59,15 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageDestroy(): void {
-    // Main window is destroyed, release UI related resources
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onWindowStageDestroy');
+    this.windowStage = null;
   }
 
   onForeground(): void {
-    // Ability has brought to foreground
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onForeground');
   }
 
   onBackground(): void {
-    // Ability has back to background
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onBackground');
   }
 }
