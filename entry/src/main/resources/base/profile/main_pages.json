@@ -5,6 +5,7 @@
     "pages/History",
     "pages/Profile",
     "pages/Friends",
-    "pages/Bond"
+    "pages/Bond",
+    "pages/DrawingBoard"
   ]
 }

@@ -5,8 +5,14 @@ import { textToSpeech } from '@kit.CoreSpeechKit';
 import { display } from '@kit.ArkUI';
 import { AudioBus } from '../common/AudioBus';
 import { BondStore } from '../common/BondStore';
+import { AvatarStore, AvatarItem, PRESET_AVATARS } from '../common/AvatarStore';
+import { image } from '@kit.ImageKit';
 
-const DEEPSEEK_API_KEY: string = 'sk-1b82c86f6bbf4b578ca2267c8a1c1595';
+// 密钥安全：不在源码里硬编码 API Key。
+// 首次使用请把 DeepSeek Key 写入本地 Preferences：
+//   store = heartbox_store，key = deepseek_api_key
+// 未配置时 hasApiKey() 返回 false，自动走本地回复，不会发起网络请求。
+const KEY_DEEPSEEK: string = 'deepseek_api_key';
 const DEEPSEEK_URL: string = 'https://api.deepseek.com/chat/completions';
 const DEEPSEEK_MODEL: string = 'deepseek-chat';
 
@@ -511,6 +517,204 @@ struct VoiceCloneDialog {
   }
 }
 
+/**
+ * 沙箱图片：统一走 image.createImageSource → PixelMap，
+ * 不使用 Image('file://...')，避免部分设备渲染空白。
+ */
+@Component
+struct SandboxImage {
+  @Prop @Watch('onPathChange') path: string = '';
+  diameter: number = 34;
+  onError: () => void = () => {
+  };
+  @State pixel: image.PixelMap | undefined = undefined;
+  private started: boolean = false;
+
+  aboutToAppear(): void {
+    this.loadPixel();
+  }
+
+  onPathChange(): void {
+    this.pixel = undefined;
+    this.started = false;
+    this.loadPixel();
+  }
+
+  async loadPixel(): Promise<void> {
+    if (this.started || this.path.length === 0) {
+      return;
+    }
+    this.started = true;
+    try {
+      const source: image.ImageSource = image.createImageSource(this.path);
+      const pm: image.PixelMap = await source.createPixelMap();
+      this.pixel = pm;
+      source.release();
+    } catch (err) {
+      console.error(`[HeartBox] sandbox image failed: ${JSON.stringify(err)}`);
+      this.onError();
+    }
+  }
+
+  build() {
+    if (this.pixel !== undefined) {
+      Image(this.pixel)
+        .width(this.diameter)
+        .height(this.diameter)
+        .borderRadius(this.diameter / 2)
+        .objectFit(ImageFit.Cover)
+        .backgroundColor('#33FFFFFF')
+        .border({ width: 1, color: '#40FFFFFF' })
+    } else {
+      Text('🎨')
+        .fontSize(this.diameter * 0.5)
+        .width(this.diameter)
+        .height(this.diameter)
+        .textAlign(TextAlign.Center)
+        .borderRadius(this.diameter / 2)
+        .backgroundColor('#33FFFFFF')
+        .border({ width: 1, color: '#40FFFFFF' })
+    }
+  }
+}
+
+@CustomDialog
+struct AvatarPickerDialog {
+  controller?: CustomDialogController;
+  @Link presets: AvatarItem[];
+  @Link drawn: AvatarItem[];
+  onPick: (id: string) => void = () => {
+  };
+
+  build() {
+    Column() {
+      Text('选择陪伴你的形象')
+        .fontSize(17)
+        .fontWeight(FontWeight.Bold)
+        .fontColor('#2B2140')
+        .margin({ top: 24 })
+
+      Text('这个形象会作为聊天对象的头像')
+        .fontSize(11)
+        .fontColor('#7A7A8C')
+        .margin({ top: 6, bottom: 14 })
+
+      Scroll() {
+        Column({ space: 14 }) {
+          Text('系统预设形象')
+            .fontSize(12)
+            .fontColor('#5A5A6E')
+            .width('100%')
+
+          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
+            ForEach(this.presets, (item: AvatarItem) => {
+              Column() {
+                if (item.res.length > 0) {
+                  Image($rawfile(item.res))
+                    .width(52)
+                    .height(52)
+                    .borderRadius(26)
+                    .objectFit(ImageFit.Cover)
+                    .backgroundColor('#EDEBFA')
+                } else {
+                  Text(item.emoji)
+                    .fontSize(26)
+                    .width(52)
+                    .height(52)
+                    .textAlign(TextAlign.Center)
+                    .backgroundColor('#EDEBFA')
+                    .borderRadius(26)
+                }
+                Text(item.name)
+                  .fontSize(10)
+                  .fontColor('#5A5A6E')
+                  .margin({ top: 4 })
+              }
+              .width(64)
+              .margin({ bottom: 10 })
+              .onClick(() => {
+                this.onPick(item.id);
+                this.controller?.close();
+              })
+            }, (item: AvatarItem) => `preset_${item.id}`)
+          }
+          .width('100%')
+
+          Row() {
+            Text('我的手绘形象')
+              .fontSize(12)
+              .fontColor('#5A5A6E')
+            Blank()
+            Text('去画一个 ›')
+              .fontSize(12)
+              .fontColor('#6A5ACD')
+              .onClick(() => {
+                this.controller?.close();
+                this.getUIContext().getRouter().pushUrl({ url: 'pages/DrawingBoard' });
+              })
+          }
+          .width('100%')
+
+          if (this.drawn.length === 0) {
+            Text('还没有手绘形象，点右上角去画一个')
+              .fontSize(11)
+              .fontColor('#9A9AAF')
+              .width('100%')
+              .padding({ top: 16, bottom: 16 })
+              .textAlign(TextAlign.Center)
+              .backgroundColor('#F2F0FA')
+              .borderRadius(12)
+          } else {
+            Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
+              ForEach(this.drawn, (item: AvatarItem) => {
+                Column() {
+                  SandboxImage({ path: item.path, diameter: 52 })
+                  Text(item.name)
+                    .fontSize(9)
+                    .fontColor('#5A5A6E')
+                    .margin({ top: 4 })
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .width(56)
+                    .textAlign(TextAlign.Center)
+                }
+                .width(64)
+                .margin({ bottom: 10 })
+                .onClick(() => {
+                  this.onPick(item.id);
+                  this.controller?.close();
+                })
+              }, (item: AvatarItem) => `drawn_${item.id}`)
+            }
+            .width('100%')
+          }
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+      }
+      .constraintSize({ maxHeight: 380 })
+      .scrollBar(BarState.Off)
+
+      Button('取消')
+        .width('80%')
+        .height(40)
+        .fontSize(13)
+        .fontColor('#5A5A6E')
+        .backgroundColor('#EDEBFA')
+        .borderRadius(20)
+        .margin({ top: 12, bottom: 22 })
+        .onClick(() => {
+          this.controller?.close();
+        })
+    }
+    .width('86%')
+    .padding({ left: 18, right: 18 })
+    .backgroundColor('#F7F5FF')
+    .borderRadius(26)
+    .border({ width: 1, color: '#66FFFFFF' })
+  }
+}
+
 @Entry
 @Component
 struct Index {
@@ -522,6 +726,26 @@ struct Index {
   @StorageLink('audioMuted') muted: boolean = false;
   @StorageLink('bondLevel') bondLevel: number = 1;
   @StorageLink('bondExp') bondExp: number = 0;
+
+  @State avatarEmoji: string = '🌼';
+  @State avatarPath: string = '';
+  @State avatarRes: string = '';
+  @State presetList: AvatarItem[] = [];
+  @State drawnList: AvatarItem[] = [];
+  private pickerShown: boolean = false;
+
+  private avatarCtrl: CustomDialogController = new CustomDialogController({
+    builder: AvatarPickerDialog({
+      presets: this.presetList,
+      drawn: this.drawnList,
+      onPick: (id: string) => {
+        this.applyAvatar(id);
+      }
+    }),
+    autoCancel: true,
+    alignment: DialogAlignment.Center,
+    customStyle: true
+  });
 
   @State personas: PersonaItem[] = DEFAULT_PERSONAS.slice();
   @State selectedPersona: number = 0;
@@ -595,9 +819,14 @@ struct Index {
     this.initAudio();
     this.syncBond();
     this.hydrateProfile();
+    this.refreshAvatar();
     if (!this.careRequested) {
       this.careRequested = true;
       this.loadCareMessage();
+    }
+    if (!this.pickerShown && AvatarStore.bindingId(this.uiCtx()).length === 0) {
+      this.pickerShown = true;
+      this.openAvatarPicker();
     }
   }
 
@@ -680,6 +909,74 @@ struct Index {
       AudioBus.playSfx(this.uiCtx(), 'tap');
     } catch (err) {
       console.error(`[HeartBox] sfx failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  /** 读取当前会话绑定的形象；手绘文件被删会自动回退预设 */
+  refreshAvatar(): void {
+    try {
+      const item: AvatarItem = AvatarStore.resolve(this.uiCtx());
+      this.avatarEmoji = item.kind === 'draw' ? '🎨' : item.emoji;
+      this.avatarPath = item.kind === 'draw' ? item.path : '';
+      this.avatarRes = item.kind === 'draw' ? '' : item.res;
+      this.presetList = PRESET_AVATARS;
+      this.drawnList = AvatarStore.loadDrawn(this.uiCtx());
+    } catch (err) {
+      console.error(`[HeartBox] avatar refresh failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  openAvatarPicker(): void {
+    this.refreshAvatar();
+    this.avatarCtrl.open();
+  }
+
+  applyAvatar(id: string): void {
+    try {
+      AvatarStore.bind(this.uiCtx(), id);
+      this.refreshAvatar();
+      this.toast('形象换好啦');
+    } catch (err) {
+      console.error(`[HeartBox] avatar bind failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  /** 手绘/上传图片读取或解码失败 → 回退默认预设形象 */
+  fallbackAvatar(): void {
+    try {
+      AvatarStore.bind(this.uiCtx(), AvatarStore.defaultPreset().id);
+      this.refreshAvatar();
+    } catch (err) {
+      console.error(`[HeartBox] avatar fallback failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  @Builder
+  BubbleAvatar() {
+    if (this.avatarPath.length > 0) {
+      SandboxImage({
+        path: this.avatarPath,
+        diameter: 34,
+        onError: () => {
+          this.fallbackAvatar();
+        }
+      })
+    } else if (this.avatarRes.length > 0) {
+      Image($rawfile(this.avatarRes))
+        .width(34)
+        .height(34)
+        .borderRadius(17)
+        .objectFit(ImageFit.Cover)
+        .border({ width: 1, color: '#40FFFFFF' })
+    } else {
+      Text(this.avatarEmoji)
+        .fontSize(19)
+        .width(34)
+        .height(34)
+        .textAlign(TextAlign.Center)
+        .borderRadius(17)
+        .backgroundColor('#33FFFFFF')
+        .border({ width: 1, color: '#40FFFFFF' })
     }
   }
 
@@ -1144,11 +1441,27 @@ struct Index {
 
   // ---------------- 远程对话 ----------------
 
+  /** 从本地 Preferences 读取 DeepSeek 密钥；未配置返回空串 */
+  apiKey(): string {
+    try {
+      const store: preferences.Preferences = preferences.getPreferencesSync(this.uiCtx(), { name: PREF_NAME });
+      return store.getSync(KEY_DEEPSEEK, '') as string;
+    } catch (err) {
+      console.error(`[HeartBox] api key read failed: ${JSON.stringify(err)}`);
+      return '';
+    }
+  }
+
   hasApiKey(): boolean {
-    return DEEPSEEK_API_KEY.indexOf('sk-请') !== 0 && DEEPSEEK_API_KEY.length > 20;
+    const key: string = this.apiKey();
+    return key.length > 20 && key.indexOf('sk-') === 0;
   }
 
   async callDeepSeek(systemPrompt: string, userText: string): Promise<string> {
+    const key: string = this.apiKey();
+    if (key.length === 0) {
+      return '';
+    }
     const sysMsg: DeepSeekMessage = { role: 'system', content: systemPrompt };
     const userMsg: DeepSeekMessage = { role: 'user', content: userText };
     const payload: ChatPayload = {
@@ -1158,7 +1471,7 @@ struct Index {
     };
     const headers: HttpHeader = {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${DEEPSEEK_API_KEY}`
+      'Authorization': `Bearer ${key}`
     };
     const options: http.HttpRequestOptions = {
       method: http.RequestMethod.POST,
@@ -1422,6 +1735,19 @@ struct Index {
       .layoutWeight(1)
       .onClick(() => {
         this.getUIContext().getRouter().pushUrl({ url: 'pages/Bond' });
+      })
+
+      Button() {
+        Text('🎭').fontSize(16)
+      }
+      .width(42)
+      .height(42)
+      .borderRadius(21)
+      .backgroundColor('#33FFFFFF')
+      .backdropBlur(12)
+      .border({ width: 1, color: '#40FFFFFF' })
+      .onClick(() => {
+        this.openAvatarPicker();
       })
 
       Button() {
@@ -1703,7 +2029,10 @@ struct Index {
       if (this.messages.length > 0) {
         Column({ space: 14 }) {
           ForEach(this.messages, (msg: ChatMessage, index: number) => {
-            Column() {
+            Row({ space: 8 }) {
+              if (msg.role === 'ai') {
+                this.BubbleAvatar()
+              }
               Column({ space: 4 }) {
                 if (msg.emotion.length > 0) {
                   Text(`[${msg.emotion}]`)
@@ -1727,7 +2056,7 @@ struct Index {
                   .width('100%')
                   .wordBreak(WordBreak.BREAK_ALL)
               }
-              .width('80%')
+              .width('72%')
               .padding(12)
               .backgroundColor(msg.role === 'ai' ? '#2EFFFFFF' : '#596A5ACD')
               .borderRadius(14)
@@ -1735,7 +2064,8 @@ struct Index {
               .alignItems(HorizontalAlign.Start)
             }
             .width('100%')
-            .alignItems(msg.role === 'ai' ? HorizontalAlign.Start : HorizontalAlign.End)
+            .justifyContent(msg.role === 'ai' ? FlexAlign.Start : FlexAlign.End)
+            .alignItems(VerticalAlign.Top)
           }, (msg: ChatMessage, index: number) => `${index}_${msg.role}`)
         }
         .width('100%')
