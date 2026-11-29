@@ -10,3 +10,13 @@
 /.clang-tidy
 **/.test
 /.appanalyzer
+
+# ---- 本地密钥与私有配置（禁止提交）----
+**/deepseek-local.json
+**/deepseek.local.json
+*.local.json
+*.local.properties
+*.keystore
+*.p12
+*.pem
+*.jks

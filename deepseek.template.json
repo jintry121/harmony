@@ -1,0 +1,11 @@
+{
+  "_readme": "这是模板文件，仅用于说明密钥格式，不包含任何真实密钥，可以安全提交。",
+  "_how_to_use": [
+    "1. 打开 App，进入「API 设置」页（首页右侧状态文字可点击进入）",
+    "2. 粘贴你自己的 DeepSeek API Key，点「保存到本机」",
+    "3. 点「测试连接」验证是否可用"
+  ],
+  "_where_to_get_key": "https://platform.deepseek.com/api_keys",
+  "_security_note": "密钥只保存在你手机上的应用私有存储（Preferences），不会上传服务器，也不会写进安装包。不要把这个 key 发给别人，不要提交到仓库。",
+  "apiKey": "sk-PASTE-YOUR-OWN-KEY-HERE"
+}

@@ -2,17 +2,16 @@ import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { http } from '@kit.NetworkKit';
 import { textToSpeech } from '@kit.CoreSpeechKit';
-import { display } from '@kit.ArkUI';
+import { display, promptAction } from '@kit.ArkUI';
 import { AudioBus } from '../common/AudioBus';
 import { BondStore } from '../common/BondStore';
+import { ApiConfig } from '../common/ApiConfig';
 import { AvatarStore, AvatarItem, PRESET_AVATARS } from '../common/AvatarStore';
 import { image } from '@kit.ImageKit';
 
-// 密钥安全：不在源码里硬编码 API Key。
-// 首次使用请把 DeepSeek Key 写入本地 Preferences：
-//   store = heartbox_store，key = deepseek_api_key
-// 未配置时 hasApiKey() 返回 false，自动走本地回复，不会发起网络请求。
-const KEY_DEEPSEEK: string = 'deepseek_api_key';
+// 密钥安全：源码中不出现明文 API Key。
+// 由 ApiConfig 从本地 rawfile/deepseek.local.json（已 gitignore）或 Preferences 读取；
+// 未配置时 hasApiKey() 为 false，自动走本地回复，不发起网络请求。
 const DEEPSEEK_URL: string = 'https://api.deepseek.com/chat/completions';
 const DEEPSEEK_MODEL: string = 'deepseek-chat';
 
@@ -724,6 +723,7 @@ struct Index {
   @StorageLink('userAge') age: string = '';
   @StorageLink('userHobbies') hobbiesJson: string = '';
   @StorageLink('audioMuted') muted: boolean = false;
+  @State apiReady: boolean = false;
   @StorageLink('bondLevel') bondLevel: number = 1;
   @StorageLink('bondExp') bondExp: number = 0;
 
@@ -733,6 +733,7 @@ struct Index {
   @State presetList: AvatarItem[] = [];
   @State drawnList: AvatarItem[] = [];
   private pickerShown: boolean = false;
+  private keyPromptSkip: boolean = false;
 
   private avatarCtrl: CustomDialogController = new CustomDialogController({
     builder: AvatarPickerDialog({
@@ -820,6 +821,7 @@ struct Index {
     this.syncBond();
     this.hydrateProfile();
     this.refreshAvatar();
+    this.initApiKey();
     if (!this.careRequested) {
       this.careRequested = true;
       this.loadCareMessage();
@@ -1441,24 +1443,45 @@ struct Index {
 
   // ---------------- 远程对话 ----------------
 
-  /** 从本地 Preferences 读取 DeepSeek 密钥；未配置返回空串 */
-  apiKey(): string {
+  /** 加载本地密钥（Preferences），完成后刷新界面状态 */
+  initApiKey(): void {
     try {
-      const store: preferences.Preferences = preferences.getPreferencesSync(this.uiCtx(), { name: PREF_NAME });
-      return store.getSync(KEY_DEEPSEEK, '') as string;
+      ApiConfig.load(this.uiCtx());
     } catch (err) {
-      console.error(`[HeartBox] api key read failed: ${JSON.stringify(err)}`);
-      return '';
+      console.error(`[HeartBox] api config load failed: ${JSON.stringify(err)}`);
     }
+    this.apiReady = ApiConfig.ready();
   }
 
+  /** 未配置密钥时弹窗引导去设置页 */
+  promptApiKey(): void {
+    this.getUIContext().getPromptAction().showDialog({
+      title: '还没填写 API Key',
+      message: '在线回复需要你自己的 DeepSeek 密钥，去设置页粘贴即可（只保存在本机）',
+      buttons: [
+        { text: '去设置', color: '#6A5ACD' },
+        { text: '先用本地回复', color: '#5A5A6E' }
+      ]
+    }).then((result: promptAction.ShowDialogSuccessResponse) => {
+      if (result.index === 0) {
+        this.getUIContext().getRouter().pushUrl({ url: 'pages/ApiSettings' });
+      } else {
+        this.keyPromptSkip = true;
+        this.onSend();
+        this.keyPromptSkip = false;
+      }
+    }).catch((err: Error) => {
+      console.error(`[HeartBox] dialog failed: ${err.message}`);
+    });
+  }
+
+  /** 是否已配置可用的 DeepSeek 密钥（来自应用私有 Preferences） */
   hasApiKey(): boolean {
-    const key: string = this.apiKey();
-    return key.length > 20 && key.indexOf('sk-') === 0;
+    return ApiConfig.ready();
   }
 
   async callDeepSeek(systemPrompt: string, userText: string): Promise<string> {
-    const key: string = this.apiKey();
+    const key: string = ApiConfig.key();
     if (key.length === 0) {
       return '';
     }
@@ -1619,6 +1642,10 @@ struct Index {
     }
     if (this.isSending) {
       this.toast('我还在打字，等一下下～');
+      return;
+    }
+    if (!this.apiReady && !this.keyPromptSkip) {
+      this.promptApiKey();
       return;
     }
 
@@ -1878,9 +1905,12 @@ struct Index {
           .fontWeight(FontWeight.Bold)
           .fontColor('#FFFFFF')
         Blank()
-        Text(this.hasApiKey() ? '在听你说' : '安静陪着')
+        Text(this.apiReady ? '在听你说' : '安静陪伴 · 点这里填 Key')
           .fontSize(11)
-          .fontColor(this.hasApiKey() ? '#8FE3B0' : '#8CFFFFFF')
+          .fontColor(this.apiReady ? '#8FE3B0' : '#FFD48A')
+          .onClick(() => {
+            this.getUIContext().getRouter().pushUrl({ url: 'pages/ApiSettings' });
+          })
       }
       .width('100%')
 

@@ -6,6 +6,7 @@
     "pages/Profile",
     "pages/Friends",
     "pages/Bond",
-    "pages/DrawingBoard"
+    "pages/DrawingBoard",
+    "pages/ApiSettings"
   ]
 }
