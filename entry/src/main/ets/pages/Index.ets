@@ -2,7 +2,7 @@ import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { http } from '@kit.NetworkKit';
 import { textToSpeech } from '@kit.CoreSpeechKit';
-import { display, promptAction } from '@kit.ArkUI';
+import { display } from '@kit.ArkUI';
 import { AudioBus } from '../common/AudioBus';
 import { BondStore } from '../common/BondStore';
 import { ApiConfig } from '../common/ApiConfig';
@@ -733,7 +733,6 @@ struct Index {
   @State presetList: AvatarItem[] = [];
   @State drawnList: AvatarItem[] = [];
   private pickerShown: boolean = false;
-  private keyPromptSkip: boolean = false;
 
   private avatarCtrl: CustomDialogController = new CustomDialogController({
     builder: AvatarPickerDialog({
@@ -1001,7 +1000,6 @@ struct Index {
       AppStorage.setOrCreate<number>('bondLevel', lv);
       if (lv > before) {
         this.toast(`你们的羁绊升到了 Lv.${lv}`);
-        AudioBus.playSfx(this.uiCtx(), 'bloom');
       }
     } catch (err) {
       console.error(`[HeartBox] bond grow failed: ${JSON.stringify(err)}`);
@@ -1443,36 +1441,14 @@ struct Index {
 
   // ---------------- 远程对话 ----------------
 
-  /** 加载本地密钥（Preferences），完成后刷新界面状态 */
-  initApiKey(): void {
+  /** 加载私有配置文件中的密钥；失败静默降级为本地回复 */
+  async initApiKey(): Promise<void> {
     try {
-      ApiConfig.load(this.uiCtx());
+      await ApiConfig.load(this.uiCtx());
     } catch (err) {
       console.error(`[HeartBox] api config load failed: ${JSON.stringify(err)}`);
     }
     this.apiReady = ApiConfig.ready();
-  }
-
-  /** 未配置密钥时弹窗引导去设置页 */
-  promptApiKey(): void {
-    this.getUIContext().getPromptAction().showDialog({
-      title: '还没填写 API Key',
-      message: '在线回复需要你自己的 DeepSeek 密钥，去设置页粘贴即可（只保存在本机）',
-      buttons: [
-        { text: '去设置', color: '#6A5ACD' },
-        { text: '先用本地回复', color: '#5A5A6E' }
-      ]
-    }).then((result: promptAction.ShowDialogSuccessResponse) => {
-      if (result.index === 0) {
-        this.getUIContext().getRouter().pushUrl({ url: 'pages/ApiSettings' });
-      } else {
-        this.keyPromptSkip = true;
-        this.onSend();
-        this.keyPromptSkip = false;
-      }
-    }).catch((err: Error) => {
-      console.error(`[HeartBox] dialog failed: ${err.message}`);
-    });
   }
 
   /** 是否已配置可用的 DeepSeek 密钥（来自应用私有 Preferences） */
@@ -1567,7 +1543,16 @@ struct Index {
     if (!this.hasApiKey()) {
       return Promise.resolve('');
     }
-    return this.callDeepSeek(this.systemPrompt(item, profile), userText);
+    return this.callDeepSeek(this.systemPrompt(item, profile) + this.toneHint(), userText);
+  }
+
+  /** Lv4「交心」起追加温柔、适合倾诉的语气指令 */
+  toneHint(): string {
+    const lv: number = BondStore.levelOf(this.bondExp);
+    if (BondStore.isGentle(lv)) {
+      return ' 我们已经足够亲近：请用更温柔、更适合倾诉的语气回应，可以聊私密、柔软的话题，但保持分寸，不说教、不评判。';
+    }
+    return '';
   }
 
   // ---------------- 主动关怀 ----------------
@@ -1642,10 +1627,6 @@ struct Index {
     }
     if (this.isSending) {
       this.toast('我还在打字，等一下下～');
-      return;
-    }
-    if (!this.apiReady && !this.keyPromptSkip) {
-      this.promptApiKey();
       return;
     }
 
@@ -1940,12 +1921,9 @@ struct Index {
           .fontWeight(FontWeight.Bold)
           .fontColor('#FFFFFF')
         Blank()
-        Text(this.apiReady ? '在听你说' : '安静陪伴 · 点这里填 Key')
+        Text(this.apiReady ? '在听你说' : '安静陪着')
           .fontSize(11)
-          .fontColor(this.apiReady ? '#8FE3B0' : '#FFD48A')
-          .onClick(() => {
-            this.getUIContext().getRouter().pushUrl({ url: 'pages/ApiSettings' });
-          })
+          .fontColor(this.apiReady ? '#8FE3B0' : '#8CFFFFFF')
       }
       .width('100%')
 

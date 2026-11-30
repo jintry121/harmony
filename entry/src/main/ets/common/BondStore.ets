@@ -2,57 +2,61 @@ import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 
 const PREF_NAME: string = 'heartbox_store';
-const KEY_EXP: string = 'bond_exp';
+/** 累计发送消息数（沿用旧键名，升级不清零） */
+const KEY_COUNT: string = 'bond_exp';
 
 export interface BondStage {
   level: number;
   title: string;
   need: number;
-  reward: string;
-  premium: boolean;
+  desc: string;
 }
 
-/** 只做「越聊越熟」的正向成长，没有任何掉级、消失、饥饿设定 */
+/**
+ * 6 级羁绊：纯文字成长，随聊天自动升级，无付费、无解锁、无素材。
+ * need = 进入该等级所需的累计发送消息数。
+ */
 export const BOND_STAGES: BondStage[] = [
-  { level: 1, title: '初识', need: 0, reward: '基础形象「小猫」', premium: false },
-  { level: 2, title: '熟络', need: 5, reward: '音效「轻声铃」', premium: false },
-  { level: 3, title: '默契', need: 15, reward: '形象「小狐狸」', premium: false },
-  { level: 4, title: '知己', need: 30, reward: '专属对话「深夜话题」', premium: false },
-  { level: 5, title: '羁绊', need: 50, reward: '限定形象「星光猫」', premium: true },
-  { level: 6, title: '同行', need: 80, reward: '限定音效「星河」', premium: true }
+  { level: 1, title: '初识', need: 0, desc: '刚刚相遇，我们慢慢认识吧' },
+  { level: 2, title: '熟络', need: 5, desc: '已经熟悉起来啦，愿意和我说更多心事' },
+  { level: 3, title: '靠近', need: 15, desc: '越来越信任，你可以放心倾诉' },
+  { level: 4, title: '交心', need: 30, desc: '我们已经足够亲近，可以聊一些私密、柔软的话题' },
+  { level: 5, title: '相伴', need: 60, desc: '长久陪伴，习惯彼此的存在' },
+  { level: 6, title: '同行', need: 100, desc: '长久同行，稳定的情绪陪伴' }
 ];
 
 export class BondStore {
-  static exp: number = 0;
+  /** 累计发送消息数 */
+  static count: number = 0;
 
-  /** 从 Preferences 读取累计经验 */
   static load(ctx: common.UIAbilityContext): number {
     try {
       const store: preferences.Preferences = preferences.getPreferencesSync(ctx, { name: PREF_NAME });
-      BondStore.exp = store.getSync(KEY_EXP, 0) as number;
+      BondStore.count = store.getSync(KEY_COUNT, 0) as number;
     } catch (err) {
       console.error(`[HeartBox] bond load failed: ${JSON.stringify(err)}`);
+      BondStore.count = 0;
     }
-    return BondStore.exp;
+    return BondStore.count;
   }
 
-  /** 增加经验并落盘，返回最新累计值 */
+  /** 每发送一条消息 +1，并持久化 */
   static addExp(ctx: common.UIAbilityContext, delta: number): number {
-    BondStore.exp = BondStore.exp + delta;
+    BondStore.count = BondStore.count + delta;
     try {
       const store: preferences.Preferences = preferences.getPreferencesSync(ctx, { name: PREF_NAME });
-      store.putSync(KEY_EXP, BondStore.exp);
+      store.putSync(KEY_COUNT, BondStore.count);
       store.flush();
     } catch (err) {
       console.error(`[HeartBox] bond save failed: ${JSON.stringify(err)}`);
     }
-    return BondStore.exp;
+    return BondStore.count;
   }
 
-  static levelOf(exp: number): number {
+  static levelOf(count: number): number {
     let lv: number = 1;
     for (let i = 0; i < BOND_STAGES.length; i++) {
-      if (exp >= BOND_STAGES[i].need) {
+      if (count >= BOND_STAGES[i].need) {
         lv = BOND_STAGES[i].level;
       }
     }
@@ -68,24 +72,8 @@ export class BondStore {
     return BOND_STAGES[0];
   }
 
-  /** 下一级所需经验，满级返回当前门槛 */
-  static nextNeed(level: number): number {
-    for (let i = 0; i < BOND_STAGES.length; i++) {
-      if (BOND_STAGES[i].level === level + 1) {
-        return BOND_STAGES[i].need;
-      }
-    }
-    return BOND_STAGES[BOND_STAGES.length - 1].need;
-  }
-
-  /** 当前等级内的完成度 0~1 */
-  static progress(exp: number): number {
-    const lv: number = BondStore.levelOf(exp);
-    const cur: number = BondStore.stageOf(lv).need;
-    const next: number = BondStore.nextNeed(lv);
-    if (next <= cur) {
-      return 1;
-    }
-    return (exp - cur) / (next - cur);
+  /** Lv4 起进入「交心」语气：更温柔、适合倾诉 */
+  static isGentle(level: number): boolean {
+    return level >= 4;
   }
 }

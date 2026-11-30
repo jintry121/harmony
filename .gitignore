@@ -12,6 +12,7 @@
 /.appanalyzer
 
 # ---- 本地密钥与私有配置（禁止提交）----
+**/deepseek.config.json
 **/deepseek-local.json
 **/deepseek.local.json
 *.local.json
